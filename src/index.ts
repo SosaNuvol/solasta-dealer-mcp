@@ -1,11 +1,13 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { type ApiEnv, SolastaApi } from './api.js'
 import { buildServer, SERVER_NAME, SERVER_VERSION } from './server.js'
+import { handleUploadPage, UPLOAD_PATH } from './uploadPage.js'
 
 export interface Env extends ApiEnv {
   DEFAULT_DEALER?: string
   REQUEST_LIMITER?: RateLimit
   QUOTE_LIMITER?: RateLimit
+  DRAWING_LIMITER?: RateLimit
 }
 
 const DEALER_PATH = /^\/d\/([a-z0-9-]{2,40})\/mcp\/?$/
@@ -40,9 +42,21 @@ export default {
         name: SERVER_NAME, version: SERVER_VERSION,
         description: 'Permanent roofline lighting estimates and quote requests from Solasta Lighting and its dealers, for AI assistants.',
         mcp: { all_dealers: `${url.origin}/mcp`, one_dealer: `${url.origin}/d/{dealer}/mcp` },
+        drawing_upload: `${url.origin}/drawing`,
       })
     }
     if (url.pathname === '/health') return json({ ok: true })
+
+    const uploadMatch = UPLOAD_PATH.exec(url.pathname)
+    if (uploadMatch) {
+      const key = clientKey(request)
+      if (env.REQUEST_LIMITER && !(await env.REQUEST_LIMITER.limit({ key })).success)
+        return new Response('Too many requests. Please slow down.', { status: 429 })
+      return handleUploadPage(request, {
+        api: new SolastaApi(env), dealer: uploadMatch[1], defaultDealer: env.DEFAULT_DEALER || 'solasta',
+        allowDrawing: () => allowDrawing(env, key),
+      })
+    }
 
     const dealerMatch = DEALER_PATH.exec(url.pathname)
     if (url.pathname !== '/mcp' && url.pathname !== '/mcp/' && !dealerMatch) return json({ error: 'Not found' }, 404)
@@ -58,6 +72,10 @@ export default {
   },
 } satisfies ExportedHandler<Env>
 
+/** Drawings (from the tool or the upload page), per IP. */
+const allowDrawing = async (env: Env, key: string) =>
+  !env.DRAWING_LIMITER || (await env.DRAWING_LIMITER.limit({ key: `drawing:${key}` })).success
+
 /** Stateless MCP: a new server and transport per request, answering in JSON. */
 export async function handleMcp(request: Request, env: Env, dealer: string | undefined, key: string, fetcher: typeof fetch = fetch): Promise<Response> {
   const api = new SolastaApi(env, fetcher)
@@ -66,6 +84,8 @@ export async function handleMcp(request: Request, env: Env, dealer: string | und
     dealer,
     defaultDealer: env.DEFAULT_DEALER || 'solasta',
     allowQuoteRequest: async () => !env.QUOTE_LIMITER || (await env.QUOTE_LIMITER.limit({ key: `quote:${key}` })).success,
+    allowDrawing: () => allowDrawing(env, key),
+    publicOrigin: new URL(request.url).origin,
     fetcher,
   })
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })

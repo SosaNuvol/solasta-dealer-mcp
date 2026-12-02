@@ -29,7 +29,7 @@ describe('MCP endpoint', () => {
     const result = await rpc('tools/list', {}, fakeFetch().fetch)
     const names = result.tools.map((t: { name: string }) => t.name).sort()
     expect(names).toEqual(['check_kml', 'estimate_from_address', 'estimate_from_kml', 'find_dealer', 'get_dealer_info',
-      'kml_instructions', 'list_products', 'request_quote'])
+      'kml_instructions', 'list_products', 'request_quote'].concat(['drawing_upload_link', 'estimate_from_drawing', 'get_estimate']).sort())
   })
 
   it('takes no dealer argument on a dealer endpoint', async () => {

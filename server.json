@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.mysolasta/lighting",
   "title": "Solasta Lighting estimates",
-  "description": "Price ranges, roofline KML help and dealer quote requests for permanent roofline lighting.",
-  "version": "1.0.0",
+  "description": "Price ranges from an address, a roofline KML or architectural drawings, and dealer quote requests for permanent roofline lighting.",
+  "version": "1.1.0",
   "websiteUrl": "https://mysolasta.com",
   "icons": [
     { "src": "https://www.mysolasta.com/assets/solasta-logo-BBo8bzlH.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }

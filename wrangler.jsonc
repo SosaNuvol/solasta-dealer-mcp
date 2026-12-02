@@ -17,7 +17,9 @@
     // Every MCP request, per IP.
     { "name": "REQUEST_LIMITER", "namespace_id": "4101", "simple": { "limit": 60, "period": 60 } },
     // Quote requests (they create leads), per IP.
-    { "name": "QUOTE_LIMITER", "namespace_id": "4102", "simple": { "limit": 3, "period": 60 } }
+    { "name": "QUOTE_LIMITER", "namespace_id": "4102", "simple": { "limit": 3, "period": 60 } },
+    // Drawing sets read and priced (estimate_from_drawing and the /drawing upload page), per IP.
+    { "name": "DRAWING_LIMITER", "namespace_id": "4103", "simple": { "limit": 5, "period": 60 } }
   ],
   "observability": { "enabled": true }
 }

@@ -66,7 +66,7 @@ export interface KmlCheck {
   isUsable: boolean
 }
 
-export type EstimateSource = 'Footprint' | 'Kml' | 'Typed'
+export type EstimateSource = 'Footprint' | 'Kml' | 'Typed' | 'Drawing'
 
 export interface EstimateRequest {
   source: EstimateSource
@@ -101,6 +101,37 @@ export interface Estimate {
   disclaimer: string
   /** The dealer's quote form with this estimate attached (`...?estimate={estimateId}`), when the dealer has one. */
   quoteUrl?: string | null
+  /** What was read from the roof plan, when source is Drawing. */
+  drawing?: DrawingTakeoff | null
+}
+
+/** What the API's roof plan reader found on a drawing set. */
+export interface DrawingTakeoff {
+  pageNumber: number
+  scaleText: string
+  feetPerInch: number
+  front: string
+  outlineFeet: number
+  raisedFeet: number
+  raisedRunCount: number
+  roofAreaSquareFeet: number
+  locations: { location: string; feet: number; roundedFeet: number }[]
+  levels: { name: string; feet: number; text: string }[]
+}
+
+export type SheetSide = 'Bottom' | 'Top' | 'Left' | 'Right'
+
+/** Form fields sent with a drawing set (`POST api/public/{dealer}/drawing-estimates`). */
+export interface DrawingEstimateRequest {
+  page?: number
+  scale?: string
+  front?: SheetSide
+  productSku?: string
+  variantStockItemId?: number
+  city?: string
+  state?: string
+  postalCode?: string
+  clientSessionId?: string
 }
 
 export interface QuoteRequest {
@@ -183,24 +214,38 @@ export class SolastaApi {
     return this.call<Estimate>('POST', `/api/public/${slug(dealer)}/estimates`, request)
   }
 
+  /** Sends a drawing set (PDF bytes) to be read and priced. The API keeps it so a quote request can attach it. */
+  drawingEstimate(dealer: string, pdf: Uint8Array, fileName: string, request: DrawingEstimateRequest): Promise<Estimate> {
+    const form = new FormData()
+    form.set('file', new Blob([pdf], { type: 'application/pdf' }), fileName)
+    for (const [key, value] of Object.entries(request)) if (value !== undefined && value !== '') form.set(key, String(value))
+    return this.call<Estimate>('POST', `/api/public/${slug(dealer)}/drawing-estimates`, form, 90000)
+  }
+
+  getEstimate(dealer: string, estimateId: string): Promise<Estimate> {
+    return this.call<Estimate>('GET', `/api/public/${slug(dealer)}/estimates/${encodeURIComponent(estimateId)}`)
+  }
+
   requestQuote(dealer: string, request: QuoteRequest): Promise<QuoteRequestResult> {
     return this.call<QuoteRequestResult>('POST', `/api/public/${slug(dealer)}/quote-requests`, request)
   }
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 20000): Promise<T> {
     if (!this.isConfigured) throw new ApiError('The estimate service is not configured yet.', 503)
     const url = new URL(path, this.env.SOLASTA_API_URL)
     if (url.protocol !== 'https:' && url.hostname !== 'localhost') throw new ApiError('The estimate service is not configured yet.', 503)
 
+    // FormData sets its own multipart Content-Type with the boundary.
+    const isForm = body instanceof FormData
     const fetchApi = (token: string) => this.fetcher(url, {
       method,
       headers: {
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
       redirect: 'manual',
     })
     const send = async (token: string) => {
