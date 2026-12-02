@@ -1,14 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { ApiError, type DealerSummary, type Estimate, type EstimateRequest, type SolastaApi } from './api.js'
+import { ApiError, type DealerSummary, type DrawingTakeoff, type Estimate, type EstimateRequest, type SolastaApi } from './api.js'
 import { describeError } from './errors.js'
 import { emailProblem, phoneProblem, US_STATE, US_ZIP } from './contact.js'
+import { DrawingError, fetchDrawing, MAX_DRAWING_MB } from './drawing.js'
 import { type Coverage, footprintFeet, FootprintError, FRONT_SHARE } from './footprint.js'
 import { KML_GUIDE_URI, kmlGuide } from './kmlGuide.js'
 
 export const SERVER_NAME = 'solasta-dealer-mcp'
-export const SERVER_VERSION = '1.0.0'
+export const SERVER_VERSION = '1.1.0'
 export const WEBSITE_URL = 'https://mysolasta.com'
 /** The Solasta logo as the website serves it. The file name carries a build hash, so update it if the website's logo changes. */
 export const ICON_URL = 'https://www.mysolasta.com/assets/solasta-logo-BBo8bzlH.svg'
@@ -24,6 +25,10 @@ export interface ServerOptions {
   defaultDealer: string
   /** Answers false when this caller sent too many quote requests. */
   allowQuoteRequest: () => Promise<boolean>
+  /** Answers false when this caller sent too many drawings. */
+  allowDrawing?: () => Promise<boolean>
+  /** This server's own origin (https://mcp.mysolasta.com), for links to the drawing upload page. */
+  publicOrigin?: string
   fetcher?: typeof fetch
 }
 
@@ -31,6 +36,7 @@ const INSTRUCTIONS = `Solasta Lighting and its dealers design and install perman
 Use these tools to help a person get a price range and ask the dealer for a quote:
 1. Find the dealer for their ZIP code (find_dealer), unless this server is already for one dealer.
 2. Give a quick rough range from their address (estimate_from_address), and offer a tighter one from a roofline KML (kml_instructions, check_kml, estimate_from_kml).
+   If they have architectural drawings (plans for a new build or remodel), offer an estimate from the drawing set's roof plan: estimate_from_drawing takes a link to the PDF or, in ChatGPT, the PDF they attach. When you can't pass the file, give them the upload page link (drawing_upload_link) and read the result with get_estimate once they paste its estimate id.
 3. When they want a real quote, collect their name, email, phone and address and call request_quote. When an estimate includes a quote form link, always show it as a clickable link: the person can open it instead to fill in the dealer's quote form with the estimate and address already filled in.
 Every price here is an estimate at retail prices, not a quote. Always show the range and say the dealer confirms the price after checking the roofline: seasonal promotions, discounts and installation details change the final price. Pass on the estimate's closing note in full, including the dealer's affiliate program and its link when the note mentions one.
 Never invent prices, products or colors: use list_products and the estimate tools.`
@@ -48,6 +54,7 @@ const zipArg = z.string().trim().regex(/^\d{5}(-\d{4})?$/, 'A 5-digit US ZIP cod
 const kmlArg = z.string().min(50).max(MAX_KML_CHARS).describe('The full text of the KML file (Google Earth export).')
 const skuArg = z.string().trim().min(1).max(50).optional().describe('Rail product SKU from list_products. Leave out for the dealer\'s standard rail.')
 const variantArg = z.number().int().positive().optional().describe('Color (variant) stockItemId from list_products, if the person picked one.')
+const estimateIdArg = z.string().trim().min(4).max(100).regex(/^[\w:.-]+$/, 'An estimate id such as MAPE:...')
 
 export function buildServer(options: ServerOptions): McpServer {
   const { api, dealer: fixedDealer, defaultDealer } = options
@@ -76,7 +83,7 @@ export function buildServer(options: ServerOptions): McpServer {
 
   const guard = async (work: () => Promise<CallToolResult>): Promise<CallToolResult> => {
     try { return await work() } catch (error) {
-      if (error instanceof ApiError || error instanceof FootprintError) return failure(error.message)
+      if (error instanceof ApiError || error instanceof FootprintError || error instanceof DrawingError) return failure(error.message)
       console.error('Tool failed', describeError(error))
       return failure('Something went wrong on our side. Please try again in a few minutes.')
     }
@@ -233,6 +240,88 @@ export function buildServer(options: ServerOptions): McpServer {
     return text(describeEstimate(dealer.displayName, estimate, notes))
   }))
 
+  // ---- estimate_from_drawing ----------------------------------------------------------------------------------
+  const origin = (options.publicOrigin ?? 'https://mcp.mysolasta.com').replace(/\/+$/, '')
+  const uploadLink = (dealer: string | undefined, postalCode: string | undefined) => {
+    const url = new URL(dealer ? `${origin}/d/${encodeURIComponent(dealer)}/drawing` : `${origin}/drawing`)
+    if (postalCode) url.searchParams.set('zip', postalCode.slice(0, 5))
+    return url.toString()
+  }
+
+  server.registerTool('estimate_from_drawing', {
+    title: 'Estimate from architectural drawings',
+    description: `A price range in seconds from an architectural drawing set (a PDF exported from CAD, Revit or Chief Architect, not a scan): the roof plan is found and measured at its printed scale, outer roof edge and raised roof edges. Give the drawing as drawingUrl, a public https link to the PDF (Google Drive and Dropbox share links work when anyone with the link can open them), or as drawing, the file the person attached in ChatGPT. Up to ${MAX_DRAWING_MB} MB. If you can't pass the file, use drawing_upload_link instead.`,
+    inputSchema: {
+      drawingUrl: z.string().trim().url().max(2000).optional().describe('Public https link to the drawing set PDF.'),
+      drawing: z.object({
+        download_url: z.string().url().max(4000),
+        file_id: z.string().max(200).optional(),
+        file_name: z.string().max(200).optional(),
+        mime_type: z.string().max(100).optional(),
+      }).passthrough().optional().describe('The PDF the person attached (ChatGPT passes it as a file with a download_url).'),
+      postalCode: zipArg,
+      city: z.string().trim().min(2).max(100).optional(),
+      state: z.string().trim().toUpperCase().regex(US_STATE, 'Two-letter state').optional(),
+      street: z.string().trim().min(3).max(200).optional().describe('The street address ("123 Main St"), if the person gave it. Only fills in the quote form link.'),
+      page: z.number().int().min(1).max(200).optional().describe('Page number of the roof plan, only if the person says which; it is found by its title otherwise.'),
+      scale: z.string().trim().min(1).max(40).optional().describe('The roof plan\'s scale, only if the person says it is not the printed one: as printed (1/4" = 1\'-0") or feet per inch (4).'),
+      front: z.enum(['Bottom', 'Top', 'Left', 'Right']).optional().describe('Which side of the roof plan sheet faces the street; Bottom unless the person says otherwise.'),
+      productSku: skuArg,
+      variantStockItemId: variantArg,
+      ...(fixedDealer ? {} : { dealer: dealerArg }),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    _meta: { 'openai/fileParams': ['drawing'] },
+  }, (args: {
+    drawingUrl?: string; drawing?: { download_url: string; file_name?: string; mime_type?: string }; postalCode: string; city?: string; state?: string; street?: string
+    page?: number; scale?: string; front?: 'Bottom' | 'Top' | 'Left' | 'Right'; productSku?: string; variantStockItemId?: number; dealer?: string
+  }) => guard(async () => {
+    const link = args.drawing?.download_url ?? args.drawingUrl
+    if (!link) {
+      return failure(`I need the drawing set: a public https link to the PDF, or the PDF itself. If you can't pass it, give the person this upload page instead: ${uploadLink(fixedDealer ?? args.dealer, args.postalCode)}`)
+    }
+    if (options.allowDrawing && !(await options.allowDrawing())) return failure('Too many drawings from here. Please wait a minute and try again.')
+    const { dealer, covered } = await resolveDealer(args.dealer, args.postalCode)
+    if (!dealer) return notServed(args.postalCode)
+    const file = await fetchDrawing(link, fetcher, args.drawing?.file_name)
+    const estimate = await api.drawingEstimate(dealer.slug, file.bytes, file.fileName, {
+      page: args.page, scale: args.scale, front: args.front, productSku: args.productSku, variantStockItemId: args.variantStockItemId,
+      city: args.city, state: args.state, postalCode: args.postalCode,
+    })
+    estimate.quoteUrl = withAddress(estimate.quoteUrl, { street: args.street, city: args.city, state: args.state, postalCode: args.postalCode })
+    const notes = covered ? [] : [`${dealer.displayName} does not list ZIP ${args.postalCode} in its service area, so check with them before relying on this.`]
+    return text(describeEstimate(dealer.displayName, estimate, notes)
+      + '\nIf they ask for a quote, pass this estimateId to request_quote so the dealer gets the drawing too.')
+  }))
+
+  // ---- drawing_upload_link ------------------------------------------------------------------------------------
+  server.registerTool('drawing_upload_link', {
+    title: 'Upload page for drawings',
+    description: 'A link to a page where the person uploads their architectural drawing set (PDF) and sees the estimate right away. Use it when you can\'t pass the file to estimate_from_drawing. The page shows an estimate id; ask the person to paste it back, then read it with get_estimate.',
+    inputSchema: { postalCode: zipArg.optional(), ...(fixedDealer ? {} : { dealer: dealerArg }) },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (args: { postalCode?: string; dealer?: string }) => guard(async () => {
+    const link = uploadLink(fixedDealer ?? args.dealer?.toLowerCase(), args.postalCode)
+    return text([
+      `Upload page: ${link}`,
+      `Show it as a clickable link. The person picks the PDF of their drawing set (up to ${MAX_DRAWING_MB} MB, exported from the design software, not a scan) and gets the price range on the page in a few seconds.`,
+      'The page gives an estimate id. When they paste it here, call get_estimate with it to go over the estimate and, if they want, request_quote with the same estimateId so the dealer gets the drawing.',
+    ].join('\n'))
+  }))
+
+  // ---- get_estimate -------------------------------------------------------------------------------------------
+  server.registerTool('get_estimate', {
+    title: 'Look up an estimate',
+    description: 'An estimate already made, by its estimate id (for example one the person got on the drawing upload page). Give the dealer the page showed, if any.',
+    inputSchema: { estimateId: estimateIdArg, ...(fixedDealer ? {} : { dealer: dealerArg }) },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (args: { estimateId: string; dealer?: string }) => guard(async () => {
+    const slug = fixedDealer ?? args.dealer ?? defaultDealer
+    const estimate = await api.getEstimate(slug, args.estimateId)
+    const profile = await api.profile(slug).catch(() => undefined)
+    return text(describeEstimate(profile?.displayName ?? slug, estimate))
+  }))
+
   // ---- request_quote ------------------------------------------------------------------------------------------
   server.registerTool('request_quote', {
     title: 'Ask the dealer for a quote',
@@ -250,7 +339,7 @@ export function buildServer(options: ServerOptions): McpServer {
       businessName: z.string().trim().max(100).optional(),
       language: z.enum(['en', 'es']).default('en'),
       smsConsent: z.boolean().default(false).describe('True only if the person said yes to text messages about their quote.'),
-      estimateId: z.string().trim().max(100).optional().describe('estimateId from an estimate tool, so the dealer sees what the person was shown.'),
+      estimateId: z.string().trim().max(100).optional().describe('estimateId from an estimate tool, so the dealer sees what the person was shown. For an estimate from drawings, the dealer also gets the drawing set.'),
       kml: kmlArg.optional().describe('The roofline KML, if the person made one. The dealer gets it as a draft measurement.'),
       notes: z.string().trim().max(1000).optional().describe('Anything else the person wants the dealer to know (timeline, colors, questions).'),
       referralCode: z.string().trim().max(50).optional().describe('A referral code, if the person has one.'),
@@ -282,7 +371,7 @@ export function buildServer(options: ServerOptions): McpServer {
     return text([
       result.message,
       `Reference: ${result.reference}.`,
-      result.measurementAttached ? 'The roofline KML was attached, so the dealer can review it before calling.' : '',
+      result.measurementAttached ? `The roofline ${args.kml ? 'KML' : 'drawing'} was attached, so the dealer can review it before calling.` : '',
       outOfArea ? 'This address is outside the areas our dealers list today, so Solasta Lighting will reach out if it can help.' : '',
     ].filter(Boolean).join('\n'))
   }))
@@ -298,7 +387,8 @@ export function buildServer(options: ServerOptions): McpServer {
       content: {
         type: 'text',
         text: `I'm interested in permanent roofline lighting${address ? ` for ${address}` : ''}. Help me get a price range and, if I like it, ask for a quote. `
-          + 'Start with a rough estimate from my address, show me the products and colors, then offer to help me map my roofline for a tighter estimate.',
+          + 'Start with a rough estimate from my address, show me the products and colors, then offer to help me map my roofline for a tighter estimate, '
+          + 'or to price it from my architectural drawings if I have them.',
       },
     }],
   }))
@@ -316,11 +406,38 @@ export function withAddress(quoteUrl: string | null | undefined, address: { stre
   return url.toString()
 }
 
+const SOURCE_TEXT: Record<string, string> = {
+  Footprint: 'rough, from the building outline',
+  Kml: 'from the roofline KML',
+  Typed: 'from the feet given',
+  Drawing: 'from the roof plan of the drawings',
+}
+
+/** The roof plan reading, in a few lines: page and scale, the edges measured, feet by side and the roof heights. */
+export function describeDrawing(d: DrawingTakeoff): string[] {
+  const sides = d.locations.map(l => `${l.location} ${Math.round(l.feet)} ft`).join(', ')
+  const levels = d.levels.slice(0, 6).map(l => `${l.name} ${formatFeet(l.feet)}`).join(', ')
+  return [
+    `Read from the roof plan on page ${d.pageNumber} at ${d.scaleText}: outer roof edge ${Math.round(d.outlineFeet)} ft`
+      + (d.raisedRunCount > 0 ? `, plus ${Math.round(d.raisedFeet)} ft of raised roof edges (${d.raisedRunCount} ${d.raisedRunCount === 1 ? 'run' : 'runs'})` : '')
+      + `${d.front !== 'Bottom' ? `; the ${d.front.toLowerCase()} of the sheet taken as the street side` : ''}.`,
+    sides ? `By side: ${sides}.` : '',
+    levels ? `Roof heights on the drawings: ${levels}.` : '',
+  ].filter(Boolean)
+}
+
+const formatFeet = (feet: number) => {
+  const whole = Math.floor(feet)
+  const inches = Math.round((feet - whole) * 12)
+  return inches === 12 ? `${whole + 1}' 0"` : `${whole}' ${inches}"`
+}
+
 export function describeEstimate(dealerName: string, e: Estimate, notes: string[] = []): string {
   const feet = Math.abs(e.highFeet - e.lowFeet) < 1 ? `${Math.round(e.feet)} ft` : `${Math.round(e.lowFeet)} to ${Math.round(e.highFeet)} ft`
   return [
     `Estimated price: ${money(e.lowTotal)} to ${money(e.highTotal)}, including ${(e.taxRate * 100).toFixed(2)}% sales tax.`,
-    `${dealerName}, ${e.productName}${e.variantName ? ` in ${e.variantName}` : ''}, about ${feet} of roofline (${e.source === 'Footprint' ? 'rough, from the building outline' : e.source === 'Kml' ? 'from the roofline KML' : 'from the feet given'}, +/-${Math.round(e.uncertainty * 100)}%).`,
+    `${dealerName}, ${e.productName}${e.variantName ? ` in ${e.variantName}` : ''}, about ${feet} of roofline (${SOURCE_TEXT[e.source] ?? 'from the feet given'}, +/-${Math.round(e.uncertainty * 100)}%).`,
+    ...(e.drawing ? describeDrawing(e.drawing) : []),
     e.promotion ? `Includes the ${e.promotion.name} promotion (${money(e.promotion.amountPerFoot)} off per foot).` : '',
     e.monthlyFrom ? `Financing from about ${money(e.monthlyFrom.amount)}/month over ${e.monthlyFrom.termMonths} months${e.monthlyFrom.label ? ` (${e.monthlyFrom.label})` : ''}, subject to approval.` : '',
     ...notes,
