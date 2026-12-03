@@ -3,7 +3,14 @@
   "mcpServers": {
     "solasta-lighting": {
       "type": "streamable-http",
-      "url": "https://mcp.mysolasta.com/mcp"
+      "url": "https://mcp.mysolasta.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "none"
+          }
+        }
+      }
     }
   }
 }
