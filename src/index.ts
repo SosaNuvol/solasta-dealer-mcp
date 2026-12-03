@@ -8,6 +8,8 @@ export interface Env extends ApiEnv {
   REQUEST_LIMITER?: RateLimit
   QUOTE_LIMITER?: RateLimit
   DRAWING_LIMITER?: RateLimit
+  /** OpenAI's domain-verification token for the ChatGPT plugin directory, served at /.well-known/openai-apps-challenge. */
+  OPENAI_APPS_CHALLENGE?: string
 }
 
 const DEALER_PATH = /^\/d\/([a-z0-9-]{2,40})\/mcp\/?$/
@@ -46,6 +48,12 @@ export default {
       })
     }
     if (url.pathname === '/health') return json({ ok: true })
+    if (url.pathname === '/.well-known/openai-apps-challenge') {
+      const token = env.OPENAI_APPS_CHALLENGE?.trim()
+      return token
+        ? new Response(token, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } })
+        : new Response('Not found', { status: 404 })
+    }
 
     const uploadMatch = UPLOAD_PATH.exec(url.pathname)
     if (uploadMatch) {

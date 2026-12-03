@@ -1,0 +1,108 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "solasta-lighting",
+  "version": "1.0.0",
+  "description": "Price permanent, app-controlled roofline lighting for a home or business from its address, a Google Earth roofline (KML) or its architectural drawings, then ask the local Solasta dealer for a quote.",
+  "author": {
+    "name": "Solasta Lighting",
+    "url": "https://mysolasta.com"
+  },
+  "homepage": "https://mysolasta.com",
+  "repository": "https://github.com/SosaNuvol/solasta-dealer-mcp",
+  "keywords": [
+    "lighting",
+    "permanent lights",
+    "roofline",
+    "estimate",
+    "quote",
+    "home improvement"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Solasta Lighting",
+        "shortDescription": "Roofline lighting estimates",
+        "longDescription": "Solasta Lighting and its dealers design and install permanent, app-controlled LED lights on the rooflines of homes and businesses. Find the dealer for a US ZIP code, get a rough price range from an address, a tighter one from a roofline mapped in Google Earth (KML) or from an architectural drawing set's roof plan, browse products and colors, and send your details to the dealer to request a quote. All prices are retail estimates; the dealer confirms the final price after checking the roofline.",
+        "developerName": "Solasta Lighting",
+        "category": "Shopping",
+        "websiteURL": "https://mysolasta.com",
+        "supportURL": "https://www.mysolasta.com/contact",
+        "privacyPolicyURL": "https://www.mysolasta.com/privacy",
+        "termsOfServiceURL": "https://www.mysolasta.com/terms",
+        "defaultPrompt": [
+          "What would permanent roofline lights cost for my house?",
+          "Find the Solasta dealer for my ZIP code"
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "onboardingSkill": "./skills/get-started/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find the dealer for a ZIP code",
+              "prompt": "Who installs Solasta permanent roofline lights in ZIP 84101?",
+              "tools_triggered": [
+                "find_dealer"
+              ],
+              "expected_behavior": "Lists the Solasta dealer that serves 84101 with its website and phone."
+            },
+            {
+              "description": "Rough estimate from an address",
+              "prompt": "Roughly what would permanent Solasta lights cost for the whole roofline at 350 N State St, Salt Lake City, UT 84103?",
+              "tools_triggered": [
+                "estimate_from_address"
+              ],
+              "expected_behavior": "Gives a wide price range from the building outline, says it is an estimate the dealer confirms, and offers a tighter estimate."
+            },
+            {
+              "description": "Products and colors",
+              "prompt": "What Solasta lighting products and colors are available in 84101, and what do they cost per foot?",
+              "tools_triggered": [
+                "list_products"
+              ],
+              "expected_behavior": "Lists the dealer's rails with per-foot list prices and colors, fixed costs and add-ons, and any current promotions."
+            },
+            {
+              "description": "Roofline mapping instructions",
+              "prompt": "How do I map my roofline in Google Earth so Solasta can measure it? I'm on a Windows PC.",
+              "tools_triggered": [
+                "kml_instructions"
+              ],
+              "expected_behavior": "Gives step-by-step desktop instructions for dropping roofline pins in Google Earth and exporting a KML file."
+            },
+            {
+              "description": "Upload page for architectural drawings",
+              "prompt": "I have the architectural drawings for my new house in 84101 as a PDF. Can you price lights from them?",
+              "tools_triggered": [
+                "drawing_upload_link"
+              ],
+              "expected_behavior": "Gives a clickable link to the drawing upload page (or uses estimate_from_drawing if the PDF is attached) and explains the estimate id to paste back."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated lighting question",
+              "prompt": "What's the best light bulb wattage for a reading lamp?"
+            },
+            {
+              "description": "Unrelated home task",
+              "prompt": "How do I clean my gutters before winter?"
+            },
+            {
+              "description": "Other company's product",
+              "prompt": "How do I reset my Philips Hue bridge?"
+            }
+          ]
+        }
+      },
+      "publication": {
+        "countries": [
+          "US"
+        ],
+        "release_notes": "First release: dealer lookup, price ranges from an address, KML or drawings, products, and dealer quote requests."
+      }
+    }
+  }
+}

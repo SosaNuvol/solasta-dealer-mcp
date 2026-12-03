@@ -233,3 +233,21 @@ describe('directory metadata', () => {
     expect(registry.remotes).toEqual([{ type: 'streamable-http', url: 'https://mcp.mysolasta.com/mcp' }])
   })
 })
+
+describe('OpenAI domain verification', () => {
+  const challenge = async (env: Record<string, unknown>) => {
+    const { default: worker } = await import('../src/index.js')
+    return worker.fetch(new Request('https://mcp.mysolasta.com/.well-known/openai-apps-challenge'), env as never)
+  }
+
+  it('serves only the token as plain text', async () => {
+    const response = await challenge({ OPENAI_APPS_CHALLENGE: ' tok_123 \n' })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toContain('text/plain')
+    expect(await response.text()).toBe('tok_123')
+  })
+
+  it('is 404 until the token is set', async () => {
+    expect((await challenge({})).status).toBe(404)
+  })
+})

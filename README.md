@@ -12,6 +12,12 @@ It runs on Cloudflare Workers at `mcp.mysolasta.com` and holds no business rules
 
 Transport: Streamable HTTP, stateless, JSON responses. No sign-in for AI clients.
 
+## ChatGPT plugin
+
+`plugins/openai/` is the package for OpenAI's plugin directory (platform.openai.com/plugins): `plugin.json` (listing, review test cases), `mcp.json` (this server), an onboarding skill and the logo. Build the upload with `cd plugins/openai && zip -r ../../dist/solasta-openai-plugin.zip plugin.json mcp.json skills assets`, and raise `version` in `plugin.json` on every resubmission.
+
+OpenAI verifies the domain by fetching `https://mcp.mysolasta.com/.well-known/openai-apps-challenge`. Copy the token from the portal's **MCPs → Connect** drawer and set it as a Worker variable, then deploy: `npx wrangler secret put OPENAI_APPS_CHALLENGE`. The route answers 404 until it is set.
+
 ## Claude plugin
 
 `plugins/solasta/` is a Claude plugin that bundles this server with guided skills (estimate from an address, map a roofline KML, price drawings, request a quote). This repository is its marketplace (`.claude-plugin/marketplace.json`):
