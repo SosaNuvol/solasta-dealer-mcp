@@ -12,6 +12,17 @@ It runs on Cloudflare Workers at `mcp.mysolasta.com` and holds no business rules
 
 Transport: Streamable HTTP, stateless, JSON responses. No sign-in for AI clients.
 
+## Claude plugin
+
+`plugins/solasta/` is a Claude plugin that bundles this server with guided skills (estimate from an address, map a roofline KML, price drawings, request a quote). This repository is its marketplace (`.claude-plugin/marketplace.json`):
+
+```
+/plugin marketplace add SosaNuvol/solasta-dealer-mcp
+/plugin install solasta@solasta-lighting
+```
+
+On claude.ai and in Cowork: Customize > Plugins > Add > Add marketplace, `SosaNuvol/solasta-dealer-mcp`. See `plugins/solasta/README.md`. Check changes with `claude plugin validate .` and `claude plugin validate ./plugins/solasta`, and raise the plugin's `version` in `plugin.json` on every release.
+
 ## Tools
 
 | Tool | Does | API route |

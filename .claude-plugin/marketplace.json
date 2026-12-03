@@ -1,0 +1,15 @@
+{
+  "name": "solasta-lighting",
+  "description": "Solasta Lighting plugins for Claude: permanent roofline lighting estimates and dealer quotes.",
+  "owner": {
+    "name": "Solasta Lighting",
+    "url": "https://mysolasta.com"
+  },
+  "plugins": [
+    {
+      "name": "solasta",
+      "source": "./plugins/solasta",
+      "description": "Price permanent roofline lighting from an address, a Google Earth roofline or architectural drawings, and ask a Solasta dealer for a quote."
+    }
+  ]
+}
