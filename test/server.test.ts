@@ -208,6 +208,14 @@ describe('directory metadata', () => {
     }
   })
 
+  it('repeats each tool title in annotations.title for the Claude directory', async () => {
+    const result = await rpc('tools/list', {}, fakeFetch().fetch)
+    for (const tool of result.tools) {
+      expect(tool.title, tool.name).toBeTruthy()
+      expect(tool.annotations?.title, tool.name).toBe(tool.title)
+    }
+  })
+
   it('returns the icon and website on initialize', async () => {
     const result = await rpc('initialize', {
       protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' },
