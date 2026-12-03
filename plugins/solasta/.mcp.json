@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "solasta-lighting": {
+      "type": "http",
+      "url": "https://mcp.mysolasta.com/mcp"
+    }
+  }
+}

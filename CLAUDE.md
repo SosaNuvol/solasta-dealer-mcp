@@ -9,3 +9,4 @@ Public MCP server (Cloudflare Worker, TypeScript) at `mcp.mysolasta.com` for AI 
 - Never put secrets in `wrangler.jsonc`; `MCP_CLIENT_SECRET` is a Worker secret (`.dev.vars` locally, git-ignored).
 - `npm test` and `npm run typecheck` before a PR. Tests use a fake fetch (`test/helpers.ts`), never the network.
 - Pin dependency versions exactly. `.npmrc` sets `legacy-peer-deps` because vitest 4's optional peers break npm's resolver.
+- `plugins/solasta/` is the Claude plugin (marketplace in `.claude-plugin/marketplace.json`). Its skills name this server's tools: when a tool is renamed or its arguments change, update the skills, raise `version` in `plugins/solasta/.claude-plugin/plugin.json`, and run `claude plugin validate .`.
