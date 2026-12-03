@@ -43,41 +43,31 @@
             {
               "description": "Find the dealer for a ZIP code",
               "prompt": "Who installs Solasta permanent roofline lights in ZIP 84101?",
-              "tools_triggered": [
-                "find_dealer"
-              ],
+              "tools_triggered": "find_dealer",
               "expected_behavior": "Lists the Solasta dealer that serves 84101 with its website and phone."
             },
             {
               "description": "Rough estimate from an address",
               "prompt": "Roughly what would permanent Solasta lights cost for the whole roofline at 350 N State St, Salt Lake City, UT 84103?",
-              "tools_triggered": [
-                "estimate_from_address"
-              ],
+              "tools_triggered": "estimate_from_address",
               "expected_behavior": "Gives a wide price range from the building outline, says it is an estimate the dealer confirms, and offers a tighter estimate."
             },
             {
               "description": "Products and colors",
               "prompt": "What Solasta lighting products and colors are available in 84101, and what do they cost per foot?",
-              "tools_triggered": [
-                "list_products"
-              ],
+              "tools_triggered": "list_products",
               "expected_behavior": "Lists the dealer's rails with per-foot list prices and colors, fixed costs and add-ons, and any current promotions."
             },
             {
               "description": "Roofline mapping instructions",
               "prompt": "How do I map my roofline in Google Earth so Solasta can measure it? I'm on a Windows PC.",
-              "tools_triggered": [
-                "kml_instructions"
-              ],
+              "tools_triggered": "kml_instructions",
               "expected_behavior": "Gives step-by-step desktop instructions for dropping roofline pins in Google Earth and exporting a KML file."
             },
             {
               "description": "Upload page for architectural drawings",
               "prompt": "I have the architectural drawings for my new house in 84101 as a PDF. Can you price lights from them?",
-              "tools_triggered": [
-                "drawing_upload_link"
-              ],
+              "tools_triggered": "drawing_upload_link",
               "expected_behavior": "Gives a clickable link to the drawing upload page (or uses estimate_from_drawing if the PDF is attached) and explains the estimate id to paste back."
             }
           ],
