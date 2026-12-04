@@ -255,7 +255,7 @@ export function buildServer(options: ServerOptions): McpServer {
       drawingUrl: z.string().trim().url().max(2000).optional().describe('Public https link to the drawing set PDF.'),
       drawing: z.object({
         download_url: z.string().url().max(4000),
-        file_id: z.string().max(200).optional(),
+        file_id: z.string().max(200),
         file_name: z.string().max(200).optional(),
         mime_type: z.string().max(100).optional(),
       }).passthrough().optional().describe('The PDF the person attached (ChatGPT passes it as a file with a download_url).'),
