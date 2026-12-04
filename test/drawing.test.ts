@@ -69,6 +69,11 @@ describe('estimate_from_drawing', () => {
     const list = await rpc('tools/list', {}, fakeFetch().fetch)
     const tool = list.tools.find((t: { name: string }) => t.name === 'estimate_from_drawing')
     expect(tool._meta['openai/fileParams']).toEqual(['drawing'])
+    // OpenAI's plugin review requires the documented file schema: download_url and file_id required.
+    const drawingSchema = tool.inputSchema.properties.drawing
+    expect(drawingSchema.required).toEqual(expect.arrayContaining(['download_url', 'file_id']))
+    expect(drawingSchema.required).not.toContain('file_name')
+    expect(drawingSchema.required).not.toContain('mime_type')
     expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: true })
 
     const f = fakeFetch(dealers, pdfAt('https://files.oaiusercontent.com/file-abc?sig=1'), drawingApi)
