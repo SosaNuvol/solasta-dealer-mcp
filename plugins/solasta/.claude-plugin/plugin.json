@@ -1,7 +1,7 @@
 {
   "name": "solasta",
   "displayName": "Solasta Lighting",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Price permanent, app-controlled roofline lighting for a home or business from its address, a Google Earth roofline (KML) or its architectural drawings, then ask the local Solasta dealer for a quote.",
   "author": { "name": "Solasta Lighting", "url": "https://mysolasta.com" },
   "homepage": "https://mysolasta.com",

@@ -39,6 +39,7 @@ describe('estimate_from_drawing', () => {
     const f = fakeFetch(dealers, pdfAt('https://plans.example.com/smith/house.pdf'), drawingApi)
     const result = await callTool('estimate_from_drawing', {
       drawingUrl: 'https://plans.example.com/smith/house.pdf', postalCode: '84043', city: 'Lehi', state: 'ut', street: '12 Elm St', front: 'Top',
+      addOns: [{ sku: 'NC-PREWIRE', quantity: 1 }, { sku: 'CAM4K', quantity: 2 }],
     }, f.fetch)
     const text = toolText(result)
 
@@ -63,6 +64,7 @@ describe('estimate_from_drawing', () => {
     expect(form.get('postalCode')).toBe('84043')
     expect(form.get('state')).toBe('UT')
     expect(form.get('page')).toBeNull()
+    expect(form.get('addOns')).toBe('NC-PREWIRE:1,CAM4K:2')
   })
 
   it('takes the file a ChatGPT user attached, which the tool asks for with openai/fileParams', async () => {

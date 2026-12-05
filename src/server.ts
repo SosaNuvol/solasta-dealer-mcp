@@ -9,7 +9,7 @@ import { type Coverage, footprintFeet, FootprintError, FRONT_SHARE } from './foo
 import { KML_GUIDE_URI, kmlGuide } from './kmlGuide.js'
 
 export const SERVER_NAME = 'solasta-dealer-mcp'
-export const SERVER_VERSION = '1.1.0'
+export const SERVER_VERSION = '1.2.0'
 export const WEBSITE_URL = 'https://mysolasta.com'
 /** The Solasta logo as the website serves it. The file name carries a build hash, so update it if the website's logo changes. */
 export const ICON_URL = 'https://www.mysolasta.com/assets/solasta-logo-BBo8bzlH.svg'
@@ -37,7 +37,8 @@ Use these tools to help a person get a price range and ask the dealer for a quot
 1. Find the dealer for their ZIP code (find_dealer), unless this server is already for one dealer.
 2. Give a quick rough range from their address (estimate_from_address), and offer a tighter one from a roofline KML (kml_instructions, check_kml, estimate_from_kml).
    If they have architectural drawings (plans for a new build or remodel), offer an estimate from the drawing set's roof plan: estimate_from_drawing takes a link to the PDF or, in ChatGPT, the PDF they attach. When you can't pass the file, give them the upload page link (drawing_upload_link) and read the result with get_estimate once they paste its estimate id.
-3. When they want a real quote, collect their name, email, phone and address and call request_quote. When an estimate includes a quote form link, always show it as a clickable link: the person can open it instead to fill in the dealer's quote form with the estimate and address already filled in.
+   Dealers that list them also offer security cameras and, for a home being built, a pre-wire done while it is framed: add them to an estimate's addOns from list_products when the person is interested.
+3. When they want a real quote, collect their name, email, phone and address and call request_quote (with newConstruction when the home is being built). When an estimate includes a quote form link, always show it as a clickable link: the person can open it instead to fill in the dealer's quote form with the estimate and address already filled in.
 Every price here is an estimate at retail prices, not a quote. Always show the range and say the dealer confirms the price after checking the roofline: seasonal promotions, discounts and installation details change the final price. Pass on the estimate's closing note in full, including the dealer's affiliate program and its link when the note mentions one.
 Never invent prices, products or colors: use list_products and the estimate tools.`
 
@@ -54,6 +55,9 @@ const zipArg = z.string().trim().regex(/^\d{5}(-\d{4})?$/, 'A 5-digit US ZIP cod
 const kmlArg = z.string().min(50).max(MAX_KML_CHARS).describe('The full text of the KML file (Google Earth export).')
 const skuArg = z.string().trim().min(1).max(50).optional().describe('Rail product SKU from list_products. Leave out for the dealer\'s standard rail.')
 const variantArg = z.number().int().positive().optional().describe('Color (variant) stockItemId from list_products, if the person picked one.')
+const addOnsArg = z.array(z.object({ sku: z.string().trim().min(1).max(50), quantity: z.number().int().min(1).max(20) })).max(10).optional()
+  .describe('Add-ons, camera parts or pre-wire from list_products the person wants, with quantities. A pre-wire priced per foot runs along the roofline, so its quantity is ignored.')
+const dateArg = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'A date as YYYY-MM-DD')
 const estimateIdArg = z.string().trim().min(4).max(100).regex(/^[\w:.-]+$/, 'An estimate id such as MAPE:...')
 
 export function buildServer(options: ServerOptions): McpServer {
@@ -129,7 +133,7 @@ export function buildServer(options: ServerOptions): McpServer {
   // ---- list_products ------------------------------------------------------------------------------------------
   server.registerTool('list_products', {
     title: 'Products and colors',
-    description: 'The dealer\'s lighting products with list prices: rails priced per foot (with their colors), fixed costs and add-ons, and current public promotions.',
+    description: 'The dealer\'s products with list prices: lighting rails priced per foot (with their colors), add-ons, camera system parts, new-construction pre-wire, fixed costs, and current public promotions.',
     inputSchema: fixedDealer ? {} : { dealer: dealerArg, postalCode: zipArg.optional() },
     annotations: { title: 'Products and colors', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, (args: { dealer?: string; postalCode?: string }) => guard(async () => {
@@ -143,6 +147,8 @@ export function buildServer(options: ServerOptions): McpServer {
     const sections = [
       c.rails.length ? `Rails (priced per foot of roofline):\n${c.rails.map(item).join('\n')}` : '',
       c.addOns.length ? `Add-ons:\n${c.addOns.map(item).join('\n')}` : '',
+      c.cameras?.length ? `Security cameras (camera system parts):\n${c.cameras.map(item).join('\n')}` : '',
+      c.preWire?.length ? `New construction pre-wire (done while the house is framed; paid first, the lights when installed):\n${c.preWire.map(item).join('\n')}` : '',
       c.fixedItems.length ? `Fixed costs that apply to some homes (gables, dormers, extra height):\n${c.fixedItems.map(item).join('\n')}` : '',
       c.promotions.length ? `Current promotions:\n${c.promotions.map(p => `- ${p.name}: ${money(p.amountPerFoot)} off per foot${p.endDate ? ` until ${p.endDate.slice(0, 10)}` : ''}`).join('\n')}` : '',
     ].filter(Boolean)
@@ -158,16 +164,17 @@ export function buildServer(options: ServerOptions): McpServer {
       coverage: z.enum(['all', 'front']).default('all').describe('"all" sides of the roofline, or the "front" only.'),
       productSku: skuArg,
       variantStockItemId: variantArg,
+      addOns: addOnsArg,
       ...(fixedDealer ? {} : { dealer: dealerArg }),
     },
     annotations: { title: 'Rough estimate from an address', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  }, (args: { address: string; coverage: Coverage; productSku?: string; variantStockItemId?: number; dealer?: string }) => guard(async () => {
+  }, (args: { address: string; coverage: Coverage; productSku?: string; variantStockItemId?: number; addOns?: { sku: string; quantity: number }[]; dealer?: string }) => guard(async () => {
     const footprint = await footprintFeet(args.address, args.coverage, fetcher)
     const { address } = footprint
     const { dealer, covered } = await resolveDealer(args.dealer, address.postalCode)
     if (!dealer) return notServed(address.postalCode ?? 'for that address')
     const estimate = await api.estimate(dealer.slug, {
-      source: 'Footprint', feet: footprint.feet, productSku: args.productSku, variantStockItemId: args.variantStockItemId,
+      source: 'Footprint', feet: footprint.feet, productSku: args.productSku, variantStockItemId: args.variantStockItemId, addOns: args.addOns,
       city: address.city, state: address.state, postalCode: address.postalCode,
     })
     estimate.quoteUrl = withAddress(estimate.quoteUrl, { street: address.street, city: address.city, state: address.state, postalCode: address.postalCode })
@@ -222,8 +229,7 @@ export function buildServer(options: ServerOptions): McpServer {
       street: z.string().trim().min(3).max(200).optional().describe('The street address ("123 Main St"), if the person gave it. Only fills in the quote form link.'),
       productSku: skuArg,
       variantStockItemId: variantArg,
-      addOns: z.array(z.object({ sku: z.string().trim().min(1).max(50), quantity: z.number().int().min(1).max(20) })).max(10).optional()
-        .describe('Add-ons from list_products the person wants, with quantities.'),
+      addOns: addOnsArg,
       ...(fixedDealer ? {} : { dealer: dealerArg }),
     },
     annotations: { title: 'Estimate from a roofline KML', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -268,13 +274,15 @@ export function buildServer(options: ServerOptions): McpServer {
       front: z.enum(['Bottom', 'Top', 'Left', 'Right']).optional().describe('Which side of the roof plan sheet faces the street; Bottom unless the person says otherwise.'),
       productSku: skuArg,
       variantStockItemId: variantArg,
+      addOns: addOnsArg,
       ...(fixedDealer ? {} : { dealer: dealerArg }),
     },
     annotations: { title: 'Estimate from architectural drawings', readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     _meta: { 'openai/fileParams': ['drawing'] },
   }, (args: {
     drawingUrl?: string; drawing?: { download_url: string; file_name?: string; mime_type?: string }; postalCode: string; city?: string; state?: string; street?: string
-    page?: number; scale?: string; front?: 'Bottom' | 'Top' | 'Left' | 'Right'; productSku?: string; variantStockItemId?: number; dealer?: string
+    page?: number; scale?: string; front?: 'Bottom' | 'Top' | 'Left' | 'Right'; productSku?: string; variantStockItemId?: number
+    addOns?: { sku: string; quantity: number }[]; dealer?: string
   }) => guard(async () => {
     const link = args.drawing?.download_url ?? args.drawingUrl
     if (!link) {
@@ -286,6 +294,7 @@ export function buildServer(options: ServerOptions): McpServer {
     const file = await fetchDrawing(link, fetcher, args.drawing?.file_name)
     const estimate = await api.drawingEstimate(dealer.slug, file.bytes, file.fileName, {
       page: args.page, scale: args.scale, front: args.front, productSku: args.productSku, variantStockItemId: args.variantStockItemId,
+      addOns: formAddOns(args.addOns),
       city: args.city, state: args.state, postalCode: args.postalCode,
     })
     estimate.quoteUrl = withAddress(estimate.quoteUrl, { street: args.street, city: args.city, state: args.state, postalCode: args.postalCode })
@@ -340,9 +349,16 @@ export function buildServer(options: ServerOptions): McpServer {
       language: z.enum(['en', 'es']).default('en'),
       smsConsent: z.boolean().default(false).describe('True only if the person said yes to text messages about their quote.'),
       estimateId: z.string().trim().max(100).optional().describe('estimateId from an estimate tool, so the dealer sees what the person was shown. For an estimate from drawings, the dealer also gets the drawing set.'),
-      kml: kmlArg.optional().describe('The roofline KML, if the person made one. The dealer gets it as a draft measurement.'),
+      kml: kmlArg.optional().describe('The roofline KML, if the person made one and it is not already in the estimate. An estimate from estimate_from_kml or estimate_from_drawing keeps its KML or drawing set, so with its estimateId there is no need to send it again. The dealer gets it as a draft measurement.'),
       notes: z.string().trim().max(1000).optional().describe('Anything else the person wants the dealer to know (timeline, colors, questions).'),
       referralCode: z.string().trim().max(50).optional().describe('A referral code, if the person has one.'),
+      newConstruction: z.object({
+        builderName: z.string().trim().max(150).optional().describe('The builder or general contractor.'),
+        subdivision: z.string().trim().max(100).optional(),
+        lotNumber: z.string().trim().max(30).optional(),
+        expectedFramingDate: dateArg.optional().describe('When framing is expected (the pre-wire visit), YYYY-MM-DD.'),
+        expectedCompletionDate: dateArg.optional().describe('When the house is expected to be finished (the light installation), YYYY-MM-DD.'),
+      }).optional().describe('Only when the home is being built (new construction). Every field is optional; give what the person knows.'),
       ...(fixedDealer ? {} : { dealer: dealerArg }),
     },
     annotations: { title: 'Ask the dealer for a quote', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -350,12 +366,16 @@ export function buildServer(options: ServerOptions): McpServer {
     firstName: string; lastName: string; email: string; phone?: string; address1: string; city: string; state: string; postalCode: string
     projectType: 'Residential' | 'Business'; businessName?: string; language: 'en' | 'es'; smsConsent: boolean; estimateId?: string
     kml?: string; notes?: string; referralCode?: string; dealer?: string
+    newConstruction?: { builderName?: string; subdivision?: string; lotNumber?: string; expectedFramingDate?: string; expectedCompletionDate?: string }
   }) => guard(async () => {
     const emailIssue = emailProblem(args.email)
     if (emailIssue) return failure(emailIssue)
     if (args.phone && phoneProblem(args.phone)) return failure(phoneProblem(args.phone)!)
     if (args.smsConsent && !args.phone) return failure('A phone number is needed for text messages.')
     if (!US_ZIP.test(args.postalCode)) return failure('Please give a 5-digit ZIP code.')
+    const building = args.newConstruction
+    if (building?.expectedFramingDate && building.expectedCompletionDate && building.expectedCompletionDate < building.expectedFramingDate)
+      return failure('The completion date cannot be before the framing date.')
     if (!(await options.allowQuoteRequest())) return failure('Too many quote requests from here. Please wait a minute and try again.')
 
     const { dealer, covered } = await resolveDealer(args.dealer, args.postalCode)
@@ -367,11 +387,14 @@ export function buildServer(options: ServerOptions): McpServer {
       projectType: args.projectType, language: args.language,
       smsConsent: args.smsConsent, smsConsentText: args.smsConsent ? SMS_CONSENT_TEXT(target.displayName) : undefined,
       estimateId: args.estimateId, kml: args.kml, notes: args.notes, referralCode: args.referralCode, outOfArea,
+      newConstruction: building,
     })
     return text([
       result.message,
       `Reference: ${result.reference}.`,
-      result.measurementAttached ? `The roofline ${args.kml ? 'KML' : 'drawing'} was attached, so the dealer can review it before calling.` : '',
+      result.measurementAttached
+        ? `${args.kml ? 'The roofline KML' : 'The roofline from the estimate (its KML or drawing set)'} was attached, so the dealer can review it before calling.`
+        : '',
       outOfArea ? 'This address is outside the areas our dealers list today, so Solasta Lighting will reach out if it can help.' : '',
     ].filter(Boolean).join('\n'))
   }))
@@ -394,6 +417,11 @@ export function buildServer(options: ServerOptions): McpServer {
   }))
 
   return server
+}
+
+/** Add-ons as the drawing estimate form takes them: `SKU:quantity` separated by commas. */
+export function formAddOns(items: { sku: string; quantity: number }[] | undefined): string | undefined {
+  return items?.length ? items.map(a => `${a.sku}:${a.quantity}`).join(',') : undefined
 }
 
 /** The quote form link with the person's address added, so the form opens with it filled in. */

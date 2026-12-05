@@ -35,7 +35,7 @@ On claude.ai and in Cowork: Customize > Plugins > Add > Add marketplace, `SosaNu
 | --- | --- | --- |
 | `find_dealer` | Dealers that serve a ZIP code | `GET api/public/dealers?zip=` |
 | `get_dealer_info` | Contact details, service area, how estimates work | `GET api/public/{dealer}/profile` |
-| `list_products` | Rails (per foot) with colors, add-ons, fixed costs, public promotions | `GET api/public/{dealer}/catalog` |
+| `list_products` | Rails (per foot) with colors, add-ons, camera system parts, new-construction pre-wire, fixed costs, public promotions | `GET api/public/{dealer}/catalog` |
 | `estimate_from_address` | Rough range: address → US Census geocoder → OpenStreetMap building outline → perimeter feet | `POST api/public/{dealer}/estimates` (`source: Footprint`) |
 | `kml_instructions` | Google Earth steps and pin naming rules (also resource `solasta://guides/roofline-kml`) | none |
 | `check_kml` | Reads a KML like the installer's tools; feet by side and problems to fix | `POST api/public/{dealer}/kml-checks` |
@@ -43,7 +43,9 @@ On claude.ai and in Cowork: Customize > Plugins > Add > Add marketplace, `SosaNu
 | `estimate_from_drawing` | Range from the roof plan of an architectural drawing set (vector PDF): outer and raised roof edges at the printed scale | `POST api/public/{dealer}/drawing-estimates` (multipart) |
 | `drawing_upload_link` | Link to the upload page, for assistants that can't pass a file | none |
 | `get_estimate` | An estimate by id (the upload page's result, pasted back into the chat) | `GET api/public/{dealer}/estimates/{id}` |
-| `request_quote` | Sends the person's details (and KML) to the dealer as a lead; a drawing estimate's id attaches the drawing | `POST api/public/{dealer}/quote-requests` |
+| `request_quote` | Sends the person's details (and KML) to the dealer as a lead; a KML or drawing estimate's id attaches its file; optional `newConstruction` (builder, subdivision, lot, framing and completion dates) for a home being built | `POST api/public/{dealer}/quote-requests` |
+
+The estimate tools take `addOns` from `list_products`: add-ons, camera parts and pre-wire (the API prices each in its own section; a per-foot pre-wire takes the roofline's feet and makes the estimate two-phase). `estimate_from_drawing` sends them as the form's `addOns` text (`SKU:quantity`, comma-separated).
 
 Prompt: `plan_my_lights`.
 

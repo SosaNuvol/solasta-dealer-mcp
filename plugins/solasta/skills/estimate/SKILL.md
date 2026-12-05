@@ -11,7 +11,7 @@ The address, if they gave one: $ARGUMENTS
 1. **Address.** If you don't have the street address with city and state (or ZIP), ask for it. Ask whether they want the whole roofline lit or only the front of the house.
 2. **Dealer.** Call `find_dealer` with the ZIP code. If no dealer serves it, say Solasta isn't in their area yet; they can still ask for a quote, and it will be kept for when a dealer opens there.
 3. **Rough range.** Call `estimate_from_address` with the address and coverage (`all` or `front`). Explain in one line that it comes from the building outline on the map, so it is wide (about ±25%).
-4. **Products.** Call `list_products` and show the rails and colors briefly. If the person picks a rail or color, remember its SKU and color id for the next estimate.
+4. **Products.** Call `list_products` and show the rails and colors briefly. If the person picks a rail or color, remember its SKU and color id for the next estimate. If the dealer lists security cameras or new-construction pre-wire and the person is interested, pass them in the estimate's `addOns`.
 5. **Offer a tighter range.** Offer the better option for them:
    - They have architectural drawings (a new build or remodel): use the `quote-from-drawings` skill.
    - Otherwise: mapping the roofline in Google Earth takes 15 to 30 minutes and gives about ±10%. Use the `map-roofline` skill.
