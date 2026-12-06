@@ -3,7 +3,7 @@
   "name": "com.mysolasta/lighting",
   "title": "Solasta Lighting estimates",
   "description": "Permanent roofline lighting prices from an address, a roofline KML or drawings, and dealer quotes.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "websiteUrl": "https://mysolasta.com",
   "icons": [
     { "src": "https://www.mysolasta.com/assets/solasta-logo-BBo8bzlH.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }

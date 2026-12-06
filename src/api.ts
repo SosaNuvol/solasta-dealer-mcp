@@ -53,6 +53,10 @@ export interface Catalog {
   rails: CatalogItem[]
   fixedItems: CatalogItem[]
   addOns: CatalogItem[]
+  /** Camera system parts. Older API versions leave it out. */
+  cameras?: CatalogItem[]
+  /** New-construction pre-wire, done while the house is framed. Older API versions leave it out. */
+  preWire?: CatalogItem[]
   promotions: { code: string; name: string; amountPerFoot: number; endDate?: string | null }[]
 }
 
@@ -128,10 +132,21 @@ export interface DrawingEstimateRequest {
   front?: SheetSide
   productSku?: string
   variantStockItemId?: number
+  /** Add-ons, camera parts or pre-wire: SKUs separated by commas, each optionally `SKU:quantity`. */
+  addOns?: string
   city?: string
   state?: string
   postalCode?: string
   clientSessionId?: string
+}
+
+/** A home being built (`newConstruction` of a quote request). Dates are `YYYY-MM-DD`. */
+export interface NewConstruction {
+  builderName?: string
+  subdivision?: string
+  lotNumber?: string
+  expectedFramingDate?: string
+  expectedCompletionDate?: string
 }
 
 export interface QuoteRequest {
@@ -153,6 +168,7 @@ export interface QuoteRequest {
   notes?: string
   referralCode?: string
   outOfArea?: boolean
+  newConstruction?: NewConstruction
 }
 
 export interface QuoteRequestResult {

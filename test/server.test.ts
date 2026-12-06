@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Estimate } from '../src/api.js'
-import { ICON_URL, SERVER_NAME, SERVER_VERSION, WEBSITE_URL, withAddress } from '../src/server.js'
+import { formAddOns, ICON_URL, SERVER_NAME, SERVER_VERSION, WEBSITE_URL, withAddress } from '../src/server.js'
 import registry from '../server.json'
 import pkg from '../package.json'
 import { callTool, fakeFetch, payload, rpc, toolText } from './helpers.js'
@@ -115,6 +115,54 @@ describe('MCP endpoint', () => {
     const sent = f.calls.find(c => c.url.pathname === '/api/public/solasta/quote-requests')!
     expect(sent.body).toMatchObject({ smsConsent: true, outOfArea: false, estimateId: 'MAPE:1:abc' })
     expect((sent.body as { smsConsentText: string }).smsConsentText).toContain('Reply STOP')
+  })
+
+  it('sends new-construction details and says the estimate\'s roofline went with the request', async () => {
+    const quotes = (url: URL) => url.pathname === '/api/public/solasta/quote-requests'
+      ? payload({ reference: 'L-1044', isNewLead: true, measurementAttached: true, message: 'Thanks!' })
+      : undefined
+    const f = fakeFetch(dealers, quotes)
+    const result = await callTool('request_quote', {
+      firstName: 'Jane', lastName: 'Doe', email: 'jane.doe@gmail.com', address1: '12 Elm St', city: 'Lehi', state: 'UT', postalCode: '84043',
+      estimateId: 'MAPE:1:abc', newConstruction: { builderName: 'Ivory Homes', expectedCompletionDate: '2027-08-15' },
+    }, f.fetch)
+    const text = toolText(result)
+    expect(text).toContain('The roofline from the estimate (its KML or drawing set) was attached')
+    expect(text).not.toContain('drawing was attached')
+    expect(f.calls.find(c => c.url.pathname === '/api/public/solasta/quote-requests')!.body)
+      .toMatchObject({ newConstruction: { builderName: 'Ivory Homes', expectedCompletionDate: '2027-08-15' } })
+  })
+
+  it('refuses a completion date before the framing date', async () => {
+    const f = fakeFetch(dealers)
+    const result = await callTool('request_quote', {
+      firstName: 'Jane', lastName: 'Doe', email: 'jane.doe@gmail.com', address1: '12 Elm St', city: 'Lehi', state: 'UT', postalCode: '84043',
+      newConstruction: { expectedFramingDate: '2027-08-01', expectedCompletionDate: '2027-03-01' },
+    }, f.fetch)
+    expect(result.isError).toBe(true)
+    expect(toolText(result)).toContain('completion date cannot be before the framing date')
+    expect(f.calls.some(c => c.url.pathname.includes('quote-requests'))).toBe(false)
+  })
+
+  it('lists cameras and pre-wire with the products', async () => {
+    const item = (sku: string, name: string, unit: string, price: number) => ({ sku, name, category: '', unit, price, variants: [] })
+    const catalog = (url: URL) => url.pathname === '/api/public/solasta/catalog'
+      ? payload({
+        rails: [item('D001', 'Deluxe Single Rail', 'ft', 35)], fixedItems: [], addOns: [], promotions: [],
+        cameras: [item('CAM4K', '4K Camera', 'each', 400)], preWire: [item('NC-PREWIRE', 'New-construction pre-wire', 'ft', 3)],
+      })
+      : undefined
+    const f = fakeFetch(dealers, catalog)
+    const text = toolText(await callTool('list_products', { postalCode: '84043' }, f.fetch))
+    expect(text).toContain('Security cameras (camera system parts):\n- 4K Camera [CAM4K]: $400 per item')
+    expect(text).toContain('New construction pre-wire')
+    expect(text).toContain('- New-construction pre-wire [NC-PREWIRE]: $3 per foot')
+  })
+
+  it('turns add-ons into the drawing form\'s text', () => {
+    expect(formAddOns(undefined)).toBeUndefined()
+    expect(formAddOns([])).toBeUndefined()
+    expect(formAddOns([{ sku: 'NC-PREWIRE', quantity: 1 }, { sku: 'CAM4K', quantity: 2 }])).toBe('NC-PREWIRE:1,CAM4K:2')
   })
 
   it('keeps an out-of-area request for the default dealer, marked out of area', async () => {
